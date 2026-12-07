@@ -1,4 +1,4 @@
-import './styles.css';
+//import './styles.css';
 import { Book } from './task1-types';
 import { applyFilters, filterByAuthor, filterByMinYear } from './task3-filters';
 import { createBookFromForm } from './task4-integration';
@@ -6,17 +6,22 @@ import { filterByTitle, sortBooks } from './task5-utils';
 import { BookCatalog } from './task6-classes';
 import { Wishlist } from './task7-wishlist';
 import { fetchBooks, saveBook, deleteBook } from './api';
+import { initApp } from './loading';
+import type { BookSource, AsyncState } from './loading';
 
 // ============================================================
 // ИСХОДНОЕ СОСТОЯНИЕ
 // ============================================================
-type AsyncState<T> =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'success', data: T }
-  | { status: 'error', message: string };
-
 let state: AsyncState<Book[]> = { status: 'loading' };
+
+function publish(next: AsyncState<Book[]>) {
+  state = next;
+  if (next.status === 'success') {
+    catalog = new BookCatalog('main', next.data);
+  }
+  render();
+}
+
 let saveErrorMessage = '';
 
 let catalog = new BookCatalog('main', []);
@@ -26,6 +31,19 @@ const savedWishlist = localStorage.getItem('wishlist');
 if (savedWishlist) {
   wishlist = new Wishlist(JSON.parse(savedWishlist));
 }
+
+// ============================================================
+// ИСТОЧНИКИ ДАННЫХ (выбор источника — в точке запуска)
+// ============================================================
+const memorySource: BookSource = {
+  async load() {
+    return [
+      { id: 'local-1', title: 'Солярис', authors: ['Станислав Лем'] },
+    ];
+  },
+};
+
+const httpSource: BookSource = { load: fetchBooks };
 
 // ============================================================
 // DOM-элементы
@@ -82,7 +100,7 @@ function createBookCard(book: Book): HTMLDivElement {
     card.append(ratingEl);
   }
 
-  // Кнопка «Удалить» — теперь настоящий DELETE-запрос
+  // Кнопка «Удалить» — настоящий DELETE-запрос
   const deleteBtn = document.createElement('button');
   deleteBtn.textContent = 'Удалить';
   deleteBtn.addEventListener('click', async () => {
@@ -190,36 +208,14 @@ function render() {
       errorDiv.style.color = 'red';
       const retryBtn = document.createElement('button');
       retryBtn.textContent = 'Повторить попытку';
-      retryBtn.addEventListener('click', initApp);
+      // ✅ ВАЖНО: reload, а не initApp напрямую
+      retryBtn.addEventListener('click', reload);
       errorDiv.append(retryBtn);
       bookList.append(errorDiv);
       break;
     }
   }
 }
-
-// ============================================================
-// ИНИЦИАЛИЗАЦИЯ
-// ============================================================
-async function initApp() {
-  state = { status: 'loading' };
-  clearTemporaryError();
-  render();
-
-  try {
-    const books = await fetchBooks();
-    catalog = new BookCatalog('main', books);
-    state = { status: 'success', data: books };
-  } catch (error) {
-    state = {
-      status: 'error',
-      message: error instanceof Error ? error.message : 'Неизвестная ошибка',
-    };
-  }
-  render();
-}
-
-document.addEventListener('DOMContentLoaded', initApp);
 
 // ============================================================
 // ОБРАБОТЧИК ФОРМЫ
@@ -257,3 +253,15 @@ form.addEventListener('submit', async (e) => {
 filterBtn.addEventListener('click', updateView);
 searchInput.addEventListener('input', updateView);
 sortBySelect.addEventListener('change', updateView);
+
+// ============================================================
+// ТОЧКА ЗАПУСКА (единственное место, где выбирается источник)
+// ============================================================
+// Для проверки через память:  memorySource
+// Для проверки с сервера:     httpSource
+// Для проверки Retry:         retrySource (см. задание 5)
+const source: BookSource = httpSource;
+
+const reload = () => initApp(source, publish);
+
+void reload();
