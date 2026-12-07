@@ -24,11 +24,13 @@ export async function initApp(
     publish({ status: 'loading' });
 
     try {
-        // 2. Дожидаемся загрузки и публикуем success
         const books = await source.load();
         publish({ status: 'success', data: books });
-    } catch {
-    // 3. При отказе публикуем error со стабильным сообщением (правило 4.1)
-        publish({ status: 'error', message: 'Источник недоступен' });
+    } catch (error) {
+        const message =
+            error instanceof Error ? error.message : 'Неизвестная ошибка';
+        publish({ status: 'error', message });
     }
+
+
 }
